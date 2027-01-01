@@ -1,4 +1,4 @@
-#include "gfx.h"
+#include <lattice/lattice.h>
 #include "inject.h"
 #include <windowsx.h>
 #include <dwmapi.h>
@@ -32,7 +32,7 @@ Label Describe(Status status) {
 }
 
 struct App {
-    GfxContext gfx;
+    LatContext gfx;
     float scale = 1.0f;
     LRESULT hover = HTNOWHERE;
     LRESULT pressed = HTNOWHERE;
@@ -43,8 +43,8 @@ struct App {
     Label label;
 
     bool OverButton() const {
-        const float x = (gfx.WidthDip() - kButtonW) * 0.5f;
-        const float y = kTopbarH + (gfx.HeightDip() - kTopbarH - kButtonH) * 0.5f;
+        const float x = (gfx.width_dip() - kButtonW) * 0.5f;
+        const float y = kTopbarH + (gfx.height_dip() - kTopbarH - kButtonH) * 0.5f;
         return mouseX >= x && mouseX < x + kButtonW && mouseY >= y && mouseY < y + kButtonH;
     }
 
@@ -69,14 +69,26 @@ void ApplyDarkFrame(HWND hwnd) {
 }
 
 void Render(App& app, HWND hwnd) {
-    if (!app.gfx.IsReady()) return;
-    const float w = app.gfx.WidthDip();
-    const float h = app.gfx.HeightDip();
+    if (!app.gfx.is_ready()) return;
+    const float w = app.gfx.width_dip();
+    const float h = app.gfx.height_dip();
     const bool maximized = IsZoomed(hwnd);
     const bool active = GetForegroundWindow() == hwnd;
+    const float b = maximized ? 0.0f : 1.0f;
 
-    app.gfx.BeginFrame(Rgb(0x111111));
-    app.gfx.DrawRect(0, kTopbarH, w, h - kTopbarH, Rgb(0x161617));
+    if (!maximized) {
+        constexpr float ir = 7.0f;
+        app.gfx.begin_frame(lat_rgb(0x2B2B2D));
+        app.gfx.push_clip(b, b, w - b * 2.0f, kTopbarH - b);
+        app.gfx.draw_rect(b, b, w - b * 2.0f, h - b * 2.0f, lat_rgb(0x111111), ir);
+        app.gfx.pop_clip();
+        app.gfx.push_clip(b, kTopbarH, w - b * 2.0f, h - kTopbarH - b);
+        app.gfx.draw_rect(b, b, w - b * 2.0f, h - b * 2.0f, lat_rgb(0x161617), ir);
+        app.gfx.pop_clip();
+    } else {
+        app.gfx.begin_frame(lat_rgb(0x111111));
+        app.gfx.draw_rect(0, kTopbarH, w, h - kTopbarH, lat_rgb(0x161617));
+    }
 
     float x = w - kCaptionBtnW * 3;
     auto button = [&](LRESULT id, const wchar_t* glyph) {
@@ -85,10 +97,11 @@ void Render(App& app, HWND hwnd) {
         const bool hot = down || app.hover == id;
         if (hot) {
             const uint32_t fill = close ? (down ? 0xB3271A : 0xC42B1C) : (down ? 0x202022 : 0x272729);
-            app.gfx.DrawRect(x, 0, kCaptionBtnW, kTopbarH, Rgb(fill));
+            app.gfx.draw_rect(x, b, close ? kCaptionBtnW - b : kCaptionBtnW, kTopbarH - b, lat_rgb(fill));
         }
         const uint32_t color = close && hot ? 0xFFFFFF : active ? 0xE8E8EC : 0x707075;
-        app.gfx.DrawText(glyph, x, 0, kCaptionBtnW, kTopbarH, 10.0f, Rgb(color), FontKind::Icon);
+        app.gfx.draw_text(glyph, x, 0, kCaptionBtnW, kTopbarH, 10.0f, lat_rgb(color),
+                          LatWeight::Regular, LatAlign::Center, LatFont::Icon);
         x += kCaptionBtnW;
     };
     button(HTMINBUTTON, L"\uE921");
@@ -99,11 +112,11 @@ void Render(App& app, HWND hwnd) {
     const float by = kTopbarH + (h - kTopbarH - kButtonH) * 0.5f;
     const bool hovered = !app.busy && app.OverButton();
     const uint32_t fill = hovered ? (app.held ? 0x202021 : 0x2D2D2F) : 0x252526;
-    app.gfx.DrawRect(bx, by, kButtonW, kButtonH, Rgb(fill), 18.0f, 0, 4.2f);
-    app.gfx.DrawText(app.label.text, bx, by, kButtonW, kButtonH, 14.0f, Rgb(app.label.color));
+    app.gfx.draw_rect(bx, by, kButtonW, kButtonH, lat_rgb(fill), 18.0f);
+    app.gfx.draw_text(app.label.text, bx, by, kButtonW, kButtonH, 14.0f, lat_rgb(app.label.color),
+                      LatWeight::Regular, LatAlign::Center);
 
-    app.gfx.DrawRect(0, 0, w, h, 0, maximized ? 0.0f : 8.0f, Rgb(0x2B2B2D));
-    app.gfx.EndFrame();
+    app.gfx.end_frame();
 }
 
 LRESULT HitTest(const App& app, HWND hwnd, LPARAM lParam) {
@@ -180,14 +193,14 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     }
     case WM_SIZE:
         if (wParam != SIZE_MINIMIZED) {
-            app->gfx.Resize(LOWORD(lParam), HIWORD(lParam));
+            app->gfx.resize(LOWORD(lParam), HIWORD(lParam));
             Redraw(hwnd);
             UpdateWindow(hwnd);
         }
         return 0;
     case WM_DPICHANGED: {
         app->scale = HIWORD(wParam) / 96.0f;
-        app->gfx.SetDpiScale(app->scale);
+        app->gfx.set_dpi_scale(app->scale);
         const RECT& rc = *reinterpret_cast<RECT*>(lParam);
         SetWindowPos(hwnd, nullptr, rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top,
                      SWP_NOZORDER | SWP_NOACTIVATE);
@@ -302,7 +315,9 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int showCommand) {
     SetWindowPos(hwnd, nullptr, 0, 0, app.Px(kMinWinW), app.Px(kMinWinH),
                  SWP_NOMOVE | SWP_NOZORDER | SWP_FRAMECHANGED);
 
-    if (!app.gfx.Init(hwnd, app.scale)) {
+    RECT rc;
+    GetClientRect(hwnd, &rc);
+    if (!app.gfx.init(hwnd, uint32_t(rc.right - rc.left), uint32_t(rc.bottom - rc.top), app.scale)) {
         MessageBoxW(hwnd, L"Direct3D 11 initialization failed.", kAppName, MB_ICONERROR);
         return 1;
     }
@@ -316,6 +331,6 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int showCommand) {
         DispatchMessageW(&msg);
     }
 
-    app.gfx.Shutdown();
+    app.gfx.shutdown();
     return int(msg.wParam);
 }
