@@ -5,21 +5,27 @@ WINDRES := windres
 JAVA_HOME ?= $(shell java -XshowSettings:properties -version 2>&1 | sed -n 's/.*java\.home = //p' | tr -d '\r')
 JDK := $(subst \,/,$(JAVA_HOME))
 
-CXXFLAGS := -std=c++20 -O3 -DNDEBUG -Wall -Wextra -Wno-missing-field-initializers -DUNICODE -D_UNICODE -D_WIN32_WINNT=0x0A00 -DWIN32_LEAN_AND_MEAN -DNOMINMAX
-LDFLAGS := -mwindows -static -ld3d11 -ld3dcompiler -ldwrite -ldwmapi -luser32
-
 ROOT := injector
 SRC := $(ROOT)/src
 BUILD := build
 GAME := $(BUILD)/game-$(MC_VERSION)
 TARGET := $(BUILD)/frog.exe
-OBJS := $(BUILD)/main.o $(BUILD)/gfx.o $(BUILD)/inject.o $(BUILD)/resources.o
-HDRS := $(wildcard $(SRC)/*.h)
+LATTICE_DIR := ../lattice
+LATTICE_LIB := $(LATTICE_DIR)/build/liblattice.a
+
+CXXFLAGS := -std=c++20 -O3 -DNDEBUG -Wall -Wextra -Wno-missing-field-initializers -DUNICODE -D_UNICODE -D_WIN32_WINNT=0x0A00 -DWIN32_LEAN_AND_MEAN -DNOMINMAX -I$(SRC) -I$(LATTICE_DIR)/include -isystem $(LATTICE_DIR)/third_party/nanosvg
+LDFLAGS := -mwindows -static -static-libgcc -static-libstdc++ -L$(LATTICE_DIR)/build -llattice -ld3d11 -ldxgi -ld3dcompiler -ldwrite -ldwmapi -lole32 -luuid -luser32 -lgdi32
+
+OBJS := $(BUILD)/main.o $(BUILD)/inject.o $(BUILD)/resources.o
+HDRS := $(wildcard $(SRC)/*.h) $(LATTICE_DIR)/include/lattice/lattice.h
 JAVA_SRCS := $(wildcard payload/src/gg/frog/*.java payload/src/gg/frog/*/*.java payload/src/gg/frog/*/*/*.java payload/src/gg/frog/*/*/*/*.java)
 
 all: $(TARGET)
 
-$(TARGET): $(OBJS)
+$(LATTICE_LIB):
+	$(MAKE) -C $(LATTICE_DIR)
+
+$(TARGET): $(OBJS) $(LATTICE_LIB) | $(BUILD)/bridge.dll
 	$(CXX) $(OBJS) -o $@ $(LDFLAGS)
 
 $(BUILD)/%.o: $(SRC)/%.cpp $(HDRS) | $(BUILD)
